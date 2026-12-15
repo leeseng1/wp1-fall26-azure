@@ -6,8 +6,8 @@ properties:
       - name: api
         image: <ACR_SERVER>/<IMAGE_PREFIX>/api:<commit-sha>
         resources:
-          cpu: 0.5
-          memory: 1.0Gi
+          cpu: 0.25
+          memory: 0.5Gi
         env:
           - name: Database__Host
             value: "wp1-s07-pg-centralus.postgres.database.azure.com"
