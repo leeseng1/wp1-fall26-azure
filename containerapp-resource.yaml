@@ -18,7 +18,7 @@ properties:
           - name: AZURE_CLIENT_ID
             value: "<RUNTIME_CLIENT_ID>"
     scale:
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 5        # 5 x MaxPoolSize 10 = 50 of 100 connections
       rules:
         - name: http-concurrency-rule
