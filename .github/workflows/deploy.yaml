@@ -43,8 +43,8 @@ jobs:
         run: az acr login --name "$ACR_NAME"
       - name: Build and push selected service
         run: |
-          docker compose -f compose.yml build "$SERVICE"
-          docker compose -f compose.yml push "$SERVICE"
+          docker compose -f compose.yaml build "$SERVICE"
+          docker compose -f compose.yaml push "$SERVICE"
       - name: Deploy selected service
         env:
           SQL_CONNECTION_STRING: ${{ matrix.service == 'api' && secrets.SQL_CONNECTION_STRING || '' }}

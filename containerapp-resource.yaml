@@ -1,0 +1,27 @@
+# Scaling and settings for the API container app.
+# The pipeline applies these same values through scripts/deploy-app.py.
+properties:
+  template:
+    containers:
+      - name: api
+        image: <ACR_SERVER>/<IMAGE_PREFIX>/api:<commit-sha>
+        resources:
+          cpu: 0.5
+          memory: 1.0Gi
+        env:
+          - name: Database__Host
+            value: "wp1-s07-pg-centralus.postgres.database.azure.com"
+          - name: Database__Name
+            value: "wp1_f26_s07"
+          - name: Database__Username
+            value: "id-wp1-f26-s07-runtime"
+          - name: AZURE_CLIENT_ID
+            value: "<RUNTIME_CLIENT_ID>"
+    scale:
+      minReplicas: 1
+      maxReplicas: 5        # 5 x MaxPoolSize 10 = 50 of 100 connections
+      rules:
+        - name: http-concurrency-rule
+          http:
+            metadata:
+              concurrentRequests: "30"
