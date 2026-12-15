@@ -29,7 +29,7 @@ def main():
               {'name':'Database__Username','value':'id-wp1-f26-s07-runtime'},
               {'name':'Logging__LogLevel__Program','value':'Debug'}]  # for the Week 11 log excerpt
         # 5 replicas x MaxPoolSize 10 = 50 connections, under 80% of 100.
-        scale={'minReplicas':0,'maxReplicas':5,
+        scale={'minReplicas':0,'maxReplicas':1,
                'rules':[{'name':'http-concurrency-rule','http':{'metadata':{'concurrentRequests':'30'}}}]}
         resources={'cpu':0.5,'memory':'1.0Gi'}
     # Public API supports browser-based frontends; student must implement auth/CORS deliberately.
