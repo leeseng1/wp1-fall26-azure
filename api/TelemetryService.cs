@@ -25,6 +25,7 @@ public class TelemetryService
     public long Accepted => Interlocked.Read(ref _accepted);
     public long Rejected => Interlocked.Read(ref _rejected);
 
+    // Validates a packet, stores it, and logs what happened at the right severity.
     public async Task<IngestResult> IngestAsync(SensorReadingDto? dto, CancellationToken ct = default)
     {
         var parsed = TelemetryParser.Parse(dto, _clock.GetUtcNow());
@@ -65,6 +66,7 @@ public class TelemetryService
         return new IngestResult(IngestStatus.Accepted, reading, Array.Empty<string>());
     }
 
+    // Updates the zone for all readings from a device, returning how many rows were updated.
     public async Task<ChangeResult> UpdateZoneAsync(string deviceId, string? zone, CancellationToken ct = default)
     {
         var errors = new[] { TelemetryParser.DeviceIdError(deviceId), TelemetryParser.ZoneError(zone) }
@@ -89,6 +91,7 @@ public class TelemetryService
         }
     }
 
+    // Deletes all readings from a device, returning how many rows were deleted.
     public async Task<ChangeResult> DeleteDeviceAsync(string deviceId, CancellationToken ct = default)
     {
         var error = TelemetryParser.DeviceIdError(deviceId);

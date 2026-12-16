@@ -1,5 +1,6 @@
 using Npgsql;
 
+// interface for telemetry storage, implemented by both in-memory and PostgreSQL stores.
 public interface ITelemetryStore
 {
     Task SaveAsync(SensorReading reading, CancellationToken ct = default);
@@ -24,10 +25,13 @@ public class InMemoryTelemetryStore : ITelemetryStore
         return Task.CompletedTask;
     }
 
+    // Returns the latest reading for each device, ordered by deviceId.
     public Task<IReadOnlyList<SensorReading>> GetLatestPerDeviceAsync(CancellationToken ct = default)
-    {
+    {   
+        // Locking is needed because the list can be modified by SaveAsync while this method is running
         lock (_lock)
         {
+            // r is the latest reading for each device, ordered by deviceId.
             IReadOnlyList<SensorReading> latest = _readings
                 .GroupBy(r => r.DeviceId)
                 .Select(g => g.OrderByDescending(r => r.Timestamp).First())
@@ -37,10 +41,13 @@ public class InMemoryTelemetryStore : ITelemetryStore
         }
     }
 
+    // Returns the history of readings for a device, ordered by timestamp descending, limited to the specified count.
     public Task<IReadOnlyList<SensorReading>> GetHistoryAsync(string deviceId, int limit, CancellationToken ct = default)
     {
         lock (_lock)
         {
+            // r is the history of readings for the specified device,
+            // ordered by timestamp descending, limited to the specified count.
             IReadOnlyList<SensorReading> history = _readings
                 .Where(r => r.DeviceId == deviceId)
                 .OrderByDescending(r => r.Timestamp)
@@ -50,10 +57,13 @@ public class InMemoryTelemetryStore : ITelemetryStore
         }
     }
 
+    // Returns the latest readings that are not Normal, ordered by timestamp descending, limited to the specified count.
     public Task<IReadOnlyList<SensorReading>> GetAlertsAsync(int limit, CancellationToken ct = default)
     {
         lock (_lock)
         {
+            // r is the latest readings that are not Normal,
+            // ordered by timestamp descending, limited to the specified count
             IReadOnlyList<SensorReading> alerts = _readings
                 .Where(r => r.Level != AlertLevel.Normal)
                 .OrderByDescending(r => r.Timestamp)
@@ -63,6 +73,7 @@ public class InMemoryTelemetryStore : ITelemetryStore
         }
     }
 
+    // Updates the zone for all readings from a device, returning how many rows were updated.
     public Task<int> UpdateZoneAsync(string deviceId, string zone, CancellationToken ct = default)
     {
         lock (_lock)
@@ -84,11 +95,9 @@ public class InMemoryTelemetryStore : ITelemetryStore
     }
 }
 
-// PostgreSQL storage. Schema and indexes are in init-schema.sql:
-//   telemetry_readings(id PK, device_id, zone, temperature_c, humidity_pct, reading_time, level)
-//   idx_readings_device_time  (device_id, reading_time DESC)        history and latest-per-device
-//   idx_readings_alerts       (reading_time DESC) WHERE level <> 'Normal'   alert list
-// Every value reaches the database as a parameter, never concatenated into the SQL text.
+// Stores each sensor reading in PostgreSQL. init-schema.sql defines the table
+// and indexes that speed up device history, latest-reading, and alert queries.
+// SQL values are passed as parameters rather than inserted into query text.
 public class PostgresTelemetryStore : ITelemetryStore
 {
     private const string Columns = "device_id, zone, temperature_c, humidity_pct, reading_time, level";
@@ -110,15 +119,18 @@ public class PostgresTelemetryStore : ITelemetryStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    // Returns the latest reading for each device, ordered by deviceId.
     public Task<IReadOnlyList<SensorReading>> GetLatestPerDeviceAsync(CancellationToken ct = default) =>
         ReadAsync("SELECT DISTINCT ON (device_id) " + Columns +
                   " FROM telemetry_readings ORDER BY device_id, reading_time DESC", ct);
 
+    // Returns the history of readings for a device, ordered by timestamp descending, limited to the specified count.
     public Task<IReadOnlyList<SensorReading>> GetHistoryAsync(string deviceId, int limit, CancellationToken ct = default) =>
         ReadAsync("SELECT " + Columns + " FROM telemetry_readings WHERE device_id = @device " +
                   "ORDER BY reading_time DESC LIMIT @limit", ct,
                   ("device", deviceId), ("limit", limit));
 
+    // Returns the latest readings that are not Normal, ordered by timestamp descending, limited to the specified count.
     public Task<IReadOnlyList<SensorReading>> GetAlertsAsync(int limit, CancellationToken ct = default) =>
         ReadAsync("SELECT " + Columns + " FROM telemetry_readings WHERE level <> 'Normal' " +
                   "ORDER BY reading_time DESC LIMIT @limit", ct, ("limit", limit));
@@ -138,6 +150,7 @@ public class PostgresTelemetryStore : ITelemetryStore
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    // Reads a list of SensorReading objects from the database using the provided SQL query and parameters.
     private async Task<IReadOnlyList<SensorReading>> ReadAsync(
         string sql, CancellationToken ct, params (string Name, object Value)[] args)
     {
@@ -160,6 +173,7 @@ public class PostgresTelemetryStore : ITelemetryStore
     }
 }
 
+// Factory that creates an ITelemetryStore based on whether a PostgreSQL data source is provided.
 public static class TelemetryStoreFactory
 {
     public static ITelemetryStore Create(NpgsqlDataSource? dataSource, ILoggerFactory loggerFactory)

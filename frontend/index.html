@@ -60,6 +60,7 @@
     <tbody id="alerts"></tbody>
   </table>
 </main>
+
 <script>
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
   const API = local ? 'http://localhost:8080' : 'https://wp1-s07-api.happysea-e3dc5f65.eastus2.azurecontainerapps.io';
@@ -79,6 +80,7 @@
     return e;
   }
 
+    // Creates a card element for a device reading, showing its temperature, zone, alert level, and actions.
   function card(r) {
     const c = el('div', 'card ' + r.level);
     c.append(el('h2', '', r.deviceId), el('div', 'zone', r.zone));
@@ -99,6 +101,8 @@
     return c;
   }
 
+    // Refreshes the dashboard by fetching the latest readings, recent alerts, 
+    // and stats from the API, and updating the DOM accordingly.
   async function refresh() {
     try {
       const [latest, alerts, stats] = await Promise.all([
@@ -126,6 +130,7 @@
     $('banner').style.display = 'block';
   }
 
+    // Sends a request to the API to generate and ingest a number of mock packets, and shows an error banner if it fails.
   async function simulate(count) {
     try {
       const res = await fetch(API + '/api/telemetry/simulate?count=' + count, { method: 'POST' });
@@ -135,6 +140,7 @@
     }
   }
 
+    // Prompts the user for a new zone name and sends it to the API to rename the zone for the given device.
   async function renameZone(r) {
     const zone = prompt('New zone for ' + r.deviceId + ':', r.zone);
     if (!zone) return;
@@ -149,6 +155,7 @@
     refresh();
   }
 
+    // Deletes a device and all of its readings after confirming with the user.
   async function removeDevice(r) {
     if (!confirm('Delete ' + r.deviceId + ' and all of its readings?')) return;
     try {

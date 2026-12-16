@@ -16,6 +16,7 @@ public record ParseResult(SensorReading? Reading, IReadOnlyList<string> Errors)
     public bool IsValid => Reading is not null;
 }
 
+// Contains static methods for evaluating and parsing sensor readings.
 public static class AlertEvaluator
 {
     public const double WarningCelsius = 70.0;
@@ -27,6 +28,7 @@ public static class AlertEvaluator
         AlertLevel.Normal;
 }
 
+// parses and validates sensor readings, returning a SensorReading or a list of errors
 public static class TelemetryParser
 {
     public const double MinTemperature = -50;
@@ -53,6 +55,7 @@ public static class TelemetryParser
         return null;
     }
 
+    // Returns a ParseResult containing either a SensorReading or a list of errors.
     public static ParseResult Parse(SensorReadingDto? dto, DateTimeOffset now)
     {
         var errors = new List<string>();
@@ -84,23 +87,26 @@ public static class TelemetryParser
         if (errors.Count > 0)
             return new ParseResult(null, errors);
 
+        // All fields are valid, so create a SensorReading and return it.
         var temperature = dto.TemperatureCelsius!.Value;
         return new ParseResult(
-            new SensorReading(deviceId!, zone!, temperature, dto.HumidityPercent,
-                timestamp.ToUniversalTime(), AlertEvaluator.Evaluate(temperature)),
+            new SensorReading(deviceId!, zone!, temperature, dto.HumidityPercent, timestamp.ToUniversalTime(), AlertEvaluator.Evaluate(temperature)),
             Array.Empty<string>());
     }
 }
 
 // Produces mock sensor packets so the dashboard has a live stream to show.
+// It does this by cycling through a fixed list of devices and generating random readings for each one.
 public static class TelemetrySimulator
 {
+    // A fixed list of devices and their zones. The simulator cycles through these in order.
     public static readonly (string Id, string Zone)[] Devices =
     {
         ("rack-a1", "Server Room A"), ("rack-a2", "Server Room A"), ("rack-b1", "Server Room B"),
         ("ups-1", "Power Room"), ("chiller-1", "Cooling Plant"), ("edge-gw", "Network Closet")
     };
 
+    // Generates a list of SensorReadingDto objects with random values for the given count.
     public static IReadOnlyList<SensorReadingDto> Generate(Random rng, DateTimeOffset now, int count)
     {
         var packets = new List<SensorReadingDto>();
