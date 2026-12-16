@@ -170,6 +170,50 @@ public class InMemoryTelemetryStoreTests
     }
 }
 
+public class InMemoryTelemetryStoreCrudTests
+{
+    private static SensorReading Reading(string id, string zone) =>
+        new(id, zone, 50, null, DateTimeOffset.UtcNow, AlertLevel.Normal);
+
+    [Fact]
+    public async Task UpdateZone_ChangesOnlyThatDevice()
+    {
+        var store = new InMemoryTelemetryStore();
+        await store.SaveAsync(Reading("a", "Old"));
+        await store.SaveAsync(Reading("a", "Old"));
+        await store.SaveAsync(Reading("b", "Other"));
+
+        var changed = await store.UpdateZoneAsync("a", "New");
+
+        Assert.Equal(2, changed);
+        Assert.Equal("New", (await store.GetHistoryAsync("a", 10))[0].Zone);
+        Assert.Equal("Other", (await store.GetHistoryAsync("b", 10))[0].Zone);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesOnlyThatDevice()
+    {
+        var store = new InMemoryTelemetryStore();
+        await store.SaveAsync(Reading("a", "Z"));
+        await store.SaveAsync(Reading("a", "Z"));
+        await store.SaveAsync(Reading("b", "Z"));
+
+        var removed = await store.DeleteDeviceAsync("a");
+
+        Assert.Equal(2, removed);
+        Assert.Empty(await store.GetHistoryAsync("a", 10));
+        Assert.Single(await store.GetLatestPerDeviceAsync());
+    }
+
+    [Fact]
+    public async Task UnknownDevice_ChangesNothing()
+    {
+        var store = new InMemoryTelemetryStore();
+        Assert.Equal(0, await store.UpdateZoneAsync("ghost", "Z"));
+        Assert.Equal(0, await store.DeleteDeviceAsync("ghost"));
+    }
+}
+
 public class TelemetryServiceTests
 {
     private class FailingStore : ITelemetryStore
@@ -178,6 +222,8 @@ public class TelemetryServiceTests
         public Task<IReadOnlyList<SensorReading>> GetLatestPerDeviceAsync(CancellationToken ct = default) => throw new InvalidOperationException();
         public Task<IReadOnlyList<SensorReading>> GetHistoryAsync(string deviceId, int limit, CancellationToken ct = default) => throw new InvalidOperationException();
         public Task<IReadOnlyList<SensorReading>> GetAlertsAsync(int limit, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<int> UpdateZoneAsync(string deviceId, string zone, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<int> DeleteDeviceAsync(string deviceId, CancellationToken ct = default) => throw new InvalidOperationException();
     }
 
     private static TelemetryService Create(ITelemetryStore store) =>
@@ -213,6 +259,59 @@ public class TelemetryServiceTests
 
         Assert.Equal(IngestStatus.StorageFailed, result.Status);
         Assert.Equal(0, service.Accepted);
+    }
+}
+
+public class TelemetryServiceCrudTests
+{
+    private static TelemetryService Create(ITelemetryStore store) =>
+        new(store, Microsoft.Extensions.Logging.Abstractions.NullLogger<TelemetryService>.Instance, TimeProvider.System);
+
+    [Fact]
+    public async Task UpdateZone_OfExistingDevice_IsDone()
+    {
+        var store = new InMemoryTelemetryStore();
+        var service = Create(store);
+        await service.IngestAsync(new SensorReadingDto("rack-1", "Old", 55, null, null));
+
+        var result = await service.UpdateZoneAsync("rack-1", "  New Room  ");
+
+        Assert.Equal(ChangeStatus.Done, result.Status);
+        Assert.Equal("New Room", (await store.GetHistoryAsync("rack-1", 5))[0].Zone);
+    }
+
+    [Theory]
+    [InlineData("rack-1", "")]
+    [InlineData("rack-1", null)]
+    [InlineData("bad id", "Room")]
+    public async Task UpdateZone_WithBadInput_IsInvalid(string deviceId, string? zone)
+    {
+        var result = await Create(new InMemoryTelemetryStore()).UpdateZoneAsync(deviceId, zone);
+        Assert.Equal(ChangeStatus.Invalid, result.Status);
+    }
+
+    [Fact]
+    public async Task UpdateZone_OfMissingDevice_IsNotFound()
+    {
+        var result = await Create(new InMemoryTelemetryStore()).UpdateZoneAsync("ghost", "Room");
+        Assert.Equal(ChangeStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesDevice_ThenSecondDeleteIsNotFound()
+    {
+        var service = Create(new InMemoryTelemetryStore());
+        await service.IngestAsync(new SensorReadingDto("rack-2", "A", 55, null, null));
+
+        Assert.Equal(ChangeStatus.Done, (await service.DeleteDeviceAsync("rack-2")).Status);
+        Assert.Equal(ChangeStatus.NotFound, (await service.DeleteDeviceAsync("rack-2")).Status);
+    }
+
+    [Fact]
+    public async Task Delete_WithBadDeviceId_IsInvalid()
+    {
+        var result = await Create(new InMemoryTelemetryStore()).DeleteDeviceAsync("bad id");
+        Assert.Equal(ChangeStatus.Invalid, result.Status);
     }
 }
 

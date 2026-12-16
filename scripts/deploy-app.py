@@ -21,6 +21,7 @@ def main():
          {'name':'BlobServiceUri','value':e['BLOB_SERVICE_URI']},
          {'name':'BlobContainer','value':e['BLOB_CONTAINER']}]
     scale={'minReplicas':0,'maxReplicas':1}
+    secrets=[]
     resources={'cpu':0.25,'memory':'0.5Gi'}
     if service=='api':
         # Passwordless: the app signs in to PostgreSQL with its managed identity.
@@ -31,12 +32,11 @@ def main():
         # 5 replicas x MaxPoolSize 10 = 50 connections, under 80% of 100.
         scale={'minReplicas':0,'maxReplicas':1,
                'rules':[{'name':'http-concurrency-rule','http':{'metadata':{'concurrentRequests':'30'}}}]}
-        resources={'cpu':0.25,'memory':'0.5Gi'}
     # Public API supports browser-based frontends; student must implement auth/CORS deliberately.
     doc={'location':'eastus2','identity':{'type':'UserAssigned','userAssignedIdentities':{identity:{}}},
       'properties':{'environmentId':base+'/providers/Microsoft.App/managedEnvironments/'+e['CONTAINER_ENVIRONMENT'],
         'workloadProfileName':'Consumption',
-        'configuration':{'activeRevisionsMode':'Single','maxInactiveRevisions':10,'secrets':[],
+        'configuration':{'activeRevisionsMode':'Single','maxInactiveRevisions':10,'secrets':secrets,
           'registries':[{'server':e['ACR_SERVER'],'identity':identity}],
           'ingress':{'external':True,'targetPort':8080,'transport':'auto','allowInsecure':False}},
         'template':{'containers':[{'name':service,'image':e['IMAGE_NAME'],

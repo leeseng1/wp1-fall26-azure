@@ -1,5 +1,169 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Status Service</title></head>
-<body><h1>Status Service</h1><p>Frontend placeholder.</p></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telemetry Hub</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a222c; --text:#e6edf3; --muted:#8b98a5; --ok:#3fb950; --warn:#d29922; --crit:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; border-bottom:1px solid #2a3441; }
+  h1 { margin:0; font-size:20px; }
+  .controls { display:flex; gap:16px; align-items:center; color:var(--muted); font-size:14px; }
+  button { background:#238636; color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:14px; }
+  main { padding:24px; max-width:1100px; margin:0 auto; }
+  #banner { display:none; background:#5a1d1d; color:#ffd7d5; padding:10px 14px; border-radius:6px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px; }
+  .card { background:var(--card); border-radius:10px; padding:16px; border-left:5px solid var(--ok); }
+  .card.Warning { border-left-color:var(--warn); }
+  .card.Critical { border-left-color:var(--crit); }
+  .card h2 { margin:0; font-size:16px; }
+  .zone { color:var(--muted); font-size:13px; margin-bottom:10px; }
+  .temp { font-size:32px; font-weight:600; }
+  .gauge { height:10px; background:#2a3441; border-radius:5px; overflow:hidden; margin:8px 0; }
+  .fill { height:100%; background:var(--ok); transition:width .4s; }
+  .Warning .fill { background:var(--warn); }
+  .Critical .fill { background:var(--crit); }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; background:var(--ok); color:#000; }
+  .pill.Warning { background:var(--warn); }
+  .pill.Critical { background:var(--crit); color:#fff; }
+  .meta { color:var(--muted); font-size:12px; margin-top:8px; }
+  .actions { margin-top:10px; display:flex; gap:8px; }
+  .actions button { background:#2a3441; font-size:12px; padding:4px 10px; }
+  .actions button.danger { background:#6e2323; }
+  h3 { margin:28px 0 8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #2a3441; }
+  th { color:var(--muted); font-weight:500; }
+  .empty { color:var(--muted); padding:12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Telemetry Hub</h1>
+  <div class="controls">
+    <label><input type="checkbox" id="sim"> Run simulator (sends mock packets every 3 s)</label>
+    <button id="burst">Send 6 packets now</button>
+    <span id="stats">accepted 0 · rejected 0</span>
+  </div>
+</header>
+<main>
+  <div id="banner"></div>
+  <p class="meta">Thresholds: Warning at 70 °C, Critical at 85 °C. Gauges span 0 to 150 °C. The page refreshes every 3 seconds.
+    Sample devices come back while the simulator is running, because it keeps sending their packets.</p>
+  <div class="grid" id="devices"></div>
+  <div class="empty" id="noDevices">No readings yet. Turn on the simulator or send packets.</div>
+  <h3>Recent alerts</h3>
+  <table>
+    <thead><tr><th>Time</th><th>Device</th><th>Zone</th><th>Temp</th><th>Level</th></tr></thead>
+    <tbody id="alerts"></tbody>
+  </table>
+</main>
+<script>
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const API = local ? 'http://localhost:8080' : 'https://wp1-s07-api.happysea-e3dc5f65.eastus2.azurecontainerapps.io';
+  const $ = id => document.getElementById(id);
+  const MAX_C = 150;   // the API accepts readings up to 150 C
+
+  async function getJson(path) {
+    const res = await fetch(API + path);
+    if (!res.ok) throw new Error(path + ' returned HTTP ' + res.status);
+    return res.json();
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function card(r) {
+    const c = el('div', 'card ' + r.level);
+    c.append(el('h2', '', r.deviceId), el('div', 'zone', r.zone));
+    c.append(el('div', 'temp', r.temperatureCelsius.toFixed(1) + ' °C'));
+    const gauge = el('div', 'gauge'); const fill = el('div', 'fill');
+    fill.style.width = Math.max(2, Math.min(100, (r.temperatureCelsius / MAX_C) * 100)) + '%';
+    gauge.append(fill); c.append(gauge);
+    c.append(el('span', 'pill ' + r.level, r.level));
+    const humidity = r.humidityPercent == null ? '' : 'Humidity ' + r.humidityPercent.toFixed(1) + '% · ';
+    c.append(el('div', 'meta', humidity + new Date(r.timestamp).toLocaleTimeString()));
+    const actions = el('div', 'actions');
+    const rename = el('button', '', 'Rename zone');
+    rename.onclick = () => renameZone(r);
+    const remove = el('button', 'danger', 'Delete device');
+    remove.onclick = () => removeDevice(r);
+    actions.append(rename, remove);
+    c.append(actions);
+    return c;
+  }
+
+  async function refresh() {
+    try {
+      const [latest, alerts, stats] = await Promise.all([
+        getJson('/api/telemetry/latest'),
+        getJson('/api/telemetry/alerts?limit=10'),
+        getJson('/api/telemetry/stats')
+      ]);
+      $('banner').style.display = 'none';
+      $('devices').replaceChildren(...latest.map(card));
+      $('noDevices').style.display = latest.length ? 'none' : 'block';
+      $('alerts').replaceChildren(...alerts.map(a => {
+        const tr = el('tr');
+        [new Date(a.timestamp).toLocaleTimeString(), a.deviceId, a.zone, a.temperatureCelsius.toFixed(1) + ' °C', a.level]
+          .forEach(v => tr.append(el('td', '', v)));
+        return tr;
+      }));
+      $('stats').textContent = `accepted ${stats.accepted} · rejected ${stats.rejected}`;
+    } catch (e) {
+      showBanner('The API did not answer correctly (' + e.message + '). If it was idle, it needs a few seconds to start.');
+    }
+  }
+
+  function showBanner(text) {
+    $('banner').textContent = text;
+    $('banner').style.display = 'block';
+  }
+
+  async function simulate(count) {
+    try {
+      const res = await fetch(API + '/api/telemetry/simulate?count=' + count, { method: 'POST' });
+      if (!res.ok) showBanner('The simulator could not save packets (HTTP ' + res.status + ').');
+    } catch (e) {
+      showBanner('The simulator could not reach the API.');
+    }
+  }
+
+  async function renameZone(r) {
+    const zone = prompt('New zone for ' + r.deviceId + ':', r.zone);
+    if (!zone) return;
+    try {
+      const res = await fetch(API + '/api/telemetry/devices/' + encodeURIComponent(r.deviceId) + '/zone', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zone })
+      });
+      if (!res.ok) alert('Could not rename the zone (HTTP ' + res.status + ').');
+    } catch (e) {
+      alert('Could not reach the API to rename the zone.');
+    }
+    refresh();
+  }
+
+  async function removeDevice(r) {
+    if (!confirm('Delete ' + r.deviceId + ' and all of its readings?')) return;
+    try {
+      const res = await fetch(API + '/api/telemetry/devices/' + encodeURIComponent(r.deviceId), { method: 'DELETE' });
+      if (!res.ok) alert('Could not delete the device (HTTP ' + res.status + ').');
+    } catch (e) {
+      alert('Could not reach the API to delete the device.');
+    }
+    refresh();
+  }
+
+  $('burst').onclick = async () => { await simulate(6); refresh(); };
+  setInterval(() => { if ($('sim').checked) simulate(6); }, 3000);
+  setInterval(refresh, 3000);
+  refresh();
+</script>
+</body>
 </html>

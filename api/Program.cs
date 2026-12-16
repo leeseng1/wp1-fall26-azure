@@ -1,10 +1,8 @@
+using System.Text.Json.Serialization;
 
-// dependency injection, logging, routing, and other ASP.NET defaults.
 var builder = WebApplication.CreateBuilder(args);
 
-// Replace provider defaults with JSON console logging. Structured fields remain
-// machine-readable, and IncludeScopes carries request context (TraceId, TenantId,
-// and ServiceName) into logs emitted inside a logging scope.
+// One JSON object per log line. IncludeScopes adds TraceId, TenantId, DeviceId and so on.
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(o =>
 {
@@ -13,18 +11,27 @@ builder.Logging.AddJsonConsole(o =>
     o.UseUtcTimestamp = true;
 });
 
-// Build one PostgreSQL data source and register that exact instance. Singleton
-// lifetime allows all requests to share the connection pool and Azure token provider.
-builder.Services.AddSingleton(DatabaseSetup.BuildDataSource(builder.Configuration));
+// PostgreSQL connection (password locally, managed identity in Azure). Only used when a database is configured.
+var hasDatabase = !string.IsNullOrWhiteSpace(builder.Configuration["Database:Name"]);
+if (hasDatabase)
+    builder.Services.AddSingleton(DatabaseSetup.BuildDataSource(builder.Configuration));
 
-// Complete host setup and expose the application's HTTP pipeline.
+// Final project: telemetry hub.
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ITelemetryStore>(sp =>
+    TelemetryStoreFactory.Create(sp.GetService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<TelemetryService>();
+
 var app = builder.Build();
+app.UseCors();
 
-// Lightweight health probe for the API process; it does not test database connectivity.
 app.MapGet("/", () => Results.Ok(new { status = "running" }));
+if (hasDatabase) app.MapServiceEndpoints();   // Weeks 10-11 service records
+app.MapTelemetryEndpoints();
 
-// Add the API routes defined by the ServiceEndpoints extension method.
-app.MapServiceEndpoints();
-
-// Bind the server and begin processing requests until the process shuts down.
 app.Run();
+
+// Lets the integration tests start the app in memory.
+public partial class Program { }

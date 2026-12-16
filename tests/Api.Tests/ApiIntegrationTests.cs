@@ -78,6 +78,48 @@ public class ApiIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task PutZone_UpdatesDevice_ThenGetShowsNewZone()
+    {
+        await _client.PostAsJsonAsync("/api/telemetry", new { deviceId = "it-zone", zone = "Old", temperatureCelsius = 50.0 });
+
+        var put = await _client.PutAsJsonAsync("/api/telemetry/devices/it-zone/zone", new { zone = "New Zone" });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+
+        var history = await _client.GetFromJsonAsync<JsonElement>("/api/telemetry/history/it-zone");
+        Assert.Equal("New Zone", history[0].GetProperty("zone").GetString());
+    }
+
+    [Fact]
+    public async Task PutZone_WithEmptyZone_Returns400()
+    {
+        await _client.PostAsJsonAsync("/api/telemetry", new { deviceId = "it-zone2", temperatureCelsius = 50.0 });
+        var put = await _client.PutAsJsonAsync("/api/telemetry/devices/it-zone2/zone", new { zone = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+    }
+
+    [Fact]
+    public async Task PutZone_ForUnknownDevice_Returns404()
+    {
+        var put = await _client.PutAsJsonAsync("/api/telemetry/devices/it-ghost/zone", new { zone = "Room" });
+        Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesDevice_Returns204_ThenHistoryIsEmpty_AndSecondDeleteIs404()
+    {
+        await _client.PostAsJsonAsync("/api/telemetry", new { deviceId = "it-delete", temperatureCelsius = 50.0 });
+
+        var first = await _client.DeleteAsync("/api/telemetry/devices/it-delete");
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+
+        var history = await _client.GetFromJsonAsync<JsonElement>("/api/telemetry/history/it-delete");
+        Assert.Equal(0, history.GetArrayLength());
+
+        var second = await _client.DeleteAsync("/api/telemetry/devices/it-delete");
+        Assert.Equal(HttpStatusCode.NotFound, second.StatusCode);
+    }
+
+    [Fact]
     public async Task Simulate_AcceptsRequestedPackets()
     {
         var response = await _client.PostAsync("/api/telemetry/simulate?count=6", null);

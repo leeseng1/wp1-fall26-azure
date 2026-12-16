@@ -1,6 +1,7 @@
 name: Build and deploy my application
 on:
   push:
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,9 +10,20 @@ concurrency:
   group: wp1-deploy
   cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run unit and integration tests
+        run: dotnet test tests/Api.Tests --verbosity normal
   deploy:
+    needs: test
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest 
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -46,8 +58,6 @@ jobs:
           docker compose -f compose.yaml build "$SERVICE"
           docker compose -f compose.yaml push "$SERVICE"
       - name: Deploy selected service
-        env:
-          SQL_CONNECTION_STRING: ${{ matrix.service == 'api' && secrets.SQL_CONNECTION_STRING || '' }}
         run: python3 scripts/deploy-app.py "$SERVICE"
       - name: Check revision readiness
         run: |
