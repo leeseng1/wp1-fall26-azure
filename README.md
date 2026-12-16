@@ -7,7 +7,7 @@ each device's latest reading with a status gauge and a list of recent alerts. De
 renamed (zone) and deleted from the dashboard.
 
 - **Pathway:** Option 1, IoT and Hardware Telemetry Hub (no authentication required)
-- **Live API:** https://wp1-s07-api.happysea-e3dc5f65.eastus2.azurecontainerapps.io
+- **Live App:** https://wp1-s07-frontend.happysea-e3dc5f65.eastus2.azurecontainerapps.io/
 - **Dashboard:** the `frontend` container app in resource group `rg-wp1-f26-s07`
 
 ## Technology changes from the pathway (documented as permitted)
